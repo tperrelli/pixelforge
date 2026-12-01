@@ -36,13 +36,23 @@ class ProcessWebhook
         $payload = json_decode($rawPayload, true);
         $eventId = $payload['id'] ?? null;
         $eventType = $payload['type'] ?? null;
-        $data = $payload['data']['object'] ?? null;
 
-        if (!$eventId || !$data || !isset($data['id'])) {
-            throw new Exception("Invalid webhook payload structure.");
+        if (!$eventId || !$eventType) {
+            throw new Exception("Invalid webhook payload structure: Missing event ID or type.");
         }
 
-        // 2. Ensure Idempotency (prevent double processing)
+        // 2. Handle 'ping' event separately as it might not have a real generation object
+        if ($eventType === 'ping') {
+            return; // Ping is just for testing connectivity/signatures, we're good.
+        }
+
+        $data = $payload['data']['object'] ?? null;
+
+        if (!$data || !isset($data['id'])) {
+            throw new Exception("Invalid webhook payload structure: Missing data object or generation ID.");
+        }
+
+        // 3. Ensure Idempotency (prevent double processing)
         $this->transactionManager->execute(function () use ($eventId, $eventType, $data) {
             
             if ($this->webhookRepository->isProcessed($eventId)) {
