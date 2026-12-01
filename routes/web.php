@@ -23,4 +23,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 // Webhook
 Route::post('/webhooks/pixelforge', [WebhookController::class, 'handlePixelforge']);
 
+Route::match(['get', 'head'], '/webhooks/pixelforge', fn () => response()->json(['ok' => true]));
+
+
 require __DIR__.'/settings.php';
