@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useForm, Head } from '@inertiajs/vue3';
+import { useForm, Head, usePage, Link } from '@inertiajs/vue3';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import InputError from '@/components/InputError.vue';
+import { AlertCircle, Wallet } from '@lucide/vue';
 
 defineOptions({
     layout: {
@@ -13,6 +14,13 @@ defineOptions({
             { title: 'New Image', href: '/generations/create' },
         ],
     },
+});
+
+const page = usePage();
+const userBalanceUsd = computed(() => {
+    // Access balance_nano from the shared auth user prop
+    const raw = (page.props.auth as any).user.balance_nano || 0;
+    return raw / 1_000_000_000;
 });
 
 const form = useForm({
@@ -33,7 +41,7 @@ function removeReferenceImage(index: number) {
     form.reference_images.splice(index, 1);
 }
 
-const estimatedCost = computed(() => {
+const estimatedCostValue = computed(() => {
     const PRICE_TEXT = 5.00;
     const PRICE_IMAGE = 10.00;
     const PRICE_OUTPUT = 40.00;
@@ -53,17 +61,24 @@ const estimatedCost = computed(() => {
         (imageTokens / 1_000_000 * PRICE_IMAGE) +
         (outputTokens / 1_000_000 * PRICE_OUTPUT);
 
-    const userUsd = providerUsd * 1.25;
+    return providerUsd * 1.25;
+});
 
+const estimatedCostFormatted = computed(() => {
     return new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: 'USD',
         minimumFractionDigits: 2,
         maximumFractionDigits: 6
-    }).format(userUsd);
+    }).format(estimatedCostValue.value);
+});
+
+const hasInsufficientBalance = computed(() => {
+    return estimatedCostValue.value > userBalanceUsd.value;
 });
 
 function submit() {
+    if (hasInsufficientBalance.value) return;
     form.post('/generations');
 }
 </script>
@@ -73,14 +88,26 @@ function submit() {
 
     <div class="flex h-full flex-1 flex-col gap-4 rounded-xl p-4 md:p-6 lg:max-w-4xl mx-auto w-full">
         
-        <div class="mb-4">
-            <h2 class="text-2xl font-bold tracking-tight text-foreground">Generate New Image</h2>
-            <p class="text-muted-foreground mt-1">Configure your prompt and settings to generate an AI image.</p>
+        <div class="mb-4 flex justify-between items-end">
+            <div>
+                <h2 class="text-2xl font-bold tracking-tight text-foreground">Generate New Image</h2>
+                <p class="text-muted-foreground mt-1">Configure your prompt and settings to generate an AI image.</p>
+            </div>
+            <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-muted/50 rounded-lg border border-border">
+                <Wallet class="w-4 h-4 text-muted-foreground" />
+                <span class="text-xs font-medium text-muted-foreground">Balance:</span>
+                <span class="text-sm font-bold text-foreground">${{ userBalanceUsd.toFixed(2) }}</span>
+            </div>
         </div>
 
         <div class="relative flex-1 rounded-xl border border-sidebar-border/70 dark:border-sidebar-border bg-background p-6 shadow-sm">
             <form @submit.prevent="submit" class="space-y-8">
                 
+                <div v-if="form.errors.error" class="p-4 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm flex items-center gap-3">
+                    <AlertCircle class="w-5 h-5" />
+                    {{ form.errors.error }}
+                </div>
+
                 <!-- Prompt -->
                 <div class="space-y-2">
                     <Label for="prompt" class="text-base font-medium">Prompt</Label>
@@ -134,11 +161,23 @@ function submit() {
                 <div class="pt-6 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div class="flex flex-col">
                         <span class="text-sm text-muted-foreground">Estimated Cost</span>
-                        <span class="text-2xl font-bold text-foreground">{{ estimatedCost }}</span>
+                        <span class="text-2xl font-bold" :class="hasInsufficientBalance ? 'text-destructive' : 'text-foreground'">
+                            {{ estimatedCostFormatted }}
+                        </span>
+                        <p v-if="hasInsufficientBalance" class="text-xs text-destructive font-medium mt-1 flex items-center gap-1">
+                            <AlertCircle class="w-3 h-3" />
+                            Insufficient credits to generate this image.
+                        </p>
                     </div>
-                    <Button type="submit" :disabled="form.processing" size="lg" class="w-full sm:w-auto">
-                        Generate Image
-                    </Button>
+                    
+                    <div class="flex flex-col sm:items-end gap-2">
+                        <Button type="submit" :disabled="form.processing || hasInsufficientBalance" size="lg" class="w-full sm:w-auto">
+                            Generate Image
+                        </Button>
+                        <Link v-if="hasInsufficientBalance" href="/generations" class="text-xs text-indigo-600 hover:underline font-medium text-center">
+                            Go to Gallery to Buy Credits
+                        </Link>
+                    </div>
                 </div>
             </form>
         </div>
